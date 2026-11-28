@@ -442,7 +442,7 @@ class YouTube:
             Path to downloaded file or None if failed
         """
         if not self.enable_cookies_fallback:
-            logger.debug("Cookies fallback is disabled in config")
+            logger.error("Cookie-only mode is enabled, but cookie downloads are disabled.")
             return None
 
         url = self.base + video_id
@@ -491,6 +491,9 @@ class YouTube:
 
         async with self._download_semaphore:
             cookie = self.get_cookies()
+            if not cookie or not os.path.isfile(cookie):
+                logger.error("YouTube cookies are required. Set YOUTUBE_COOKIES or COOKIE_URL.")
+                return None
             base_opts = {
                 "outtmpl": "downloads/%(id)s.%(ext)s",
                 "quiet": True,
@@ -542,10 +545,9 @@ class YouTube:
                     "postprocessors": [],
                 }
 
-            # Run without cookies by default; attach them only when a real file exists.
+            # Cookie-only mode: yt-dlp must always use the configured cookie file.
             ydl_opts_runtime = dict(ydl_opts)
-            if cookie and os.path.isfile(cookie):
-                ydl_opts_runtime["cookiefile"] = cookie
+            ydl_opts_runtime["cookiefile"] = cookie
 
             def _download(ydl_runtime_opts):
                 ydl_instance = None
@@ -578,10 +580,7 @@ class YouTube:
                         except Exception:
                             pass
 
-            logger.info(
-                f"⬇️ [YT-DLP] Downloading {video_id} "
-                f"({'cookies' if cookie and os.path.isfile(cookie) else 'without cookies'})..."
-            )
+            logger.info(f"⬇️ [YT-DLP + COOKIES] Downloading {video_id}...")
             result = await asyncio.to_thread(_download, ydl_opts_runtime)
             
             if result:
@@ -938,9 +937,11 @@ class YouTube:
                 "extractor_retries": 5,
                 "sleep_interval_requests": 1,
             }
-            # Cookies are optional. Do not pass cookiefile=None to yt-dlp.
-            if cookie and os.path.isfile(cookie):
-                ydl_opts["cookiefile"] = cookie
+            # Cookie-only mode: live streams also require a valid cookie file.
+            if not cookie or not os.path.isfile(cookie):
+                logger.error("YouTube cookies are required for live streams. Set YOUTUBE_COOKIES or COOKIE_URL.")
+                return None
+            ydl_opts["cookiefile"] = cookie
 
             def _extract_url():
                 with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -981,35 +982,16 @@ class YouTube:
         if cached_path:
             return cached_path
 
-        # Normal video/audio download - API FIRST, then cookies
-        result = None
-        
-        # Try API first (Primary)
-        if self.enable_api and self.api_url and self.artistbots_key:
-            logger.info(f"🎯 [PRIORITY 1] Trying API download for {video_id}")
-            result = await self.download_via_api(self.base + video_id, video=video)
-            
-            if result:
-                logger.info(f"✅ [SUCCESS] Downloaded via API: {video_id}")
-                asyncio.create_task(self.cache_to_logger(video_id, result, video=video))
-                return result
-            else:
-                logger.warning(f"⚠️ [API FAILED] {video_id}, trying cookies fallback...")
-        
-        # Try cookies as fallback (Secondary)
-        if self.enable_cookies_fallback:
-            logger.info(f"🍪 [PRIORITY 2] Trying cookies download for {video_id}")
-            result = await self.download_via_cookies(video_id, video=video)
-            
-            if result:
-                logger.info(f"✅ [SUCCESS] Downloaded via cookies: {video_id}")
-                asyncio.create_task(self.cache_to_logger(video_id, result, video=video))
-                return result
-            else:
-                logger.error(f"❌ [COOKIES FAILED] Could not download {video_id}")
-        
-        # Both methods failed
-        if not result:
-            logger.error(f"❌ [FAILED] All download methods failed for {video_id}")
-        
+        # Cookie-only mode: no third-party extractor API is called.
+        if not self.enable_cookies_fallback:
+            logger.error("Cookie-based YouTube downloads are disabled in configuration.")
+            return None
+
+        logger.info(f"🍪 [COOKIES ONLY] Downloading {video_id}")
+        result = await self.download_via_cookies(video_id, video=video)
+        if result:
+            logger.info(f"✅ [COOKIES SUCCESS] Downloaded: {video_id}")
+            asyncio.create_task(self.cache_to_logger(video_id, result, video=video))
+        else:
+            logger.error(f"❌ [COOKIES FAILED] Could not download {video_id}")
         return result
