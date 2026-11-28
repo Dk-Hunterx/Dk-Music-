@@ -40,14 +40,10 @@ class Config:
         self.VIDEO_PLAY: bool = self._str_to_bool(getenv("VIDEO_PLAY", "True"))
         self.VIDEO_MAX_HEIGHT: int = self._parse_video_height()
 
-        self.ARTISTBOTS_API_URL: str = getenv("ARTISTBOTS_API_URL", "").strip()
-        self.ARTISTBOTS_KEY: str = getenv("ARTISTBOTS_KEY", "").strip()
-        self.ENABLE_API: bool = self._str_to_bool(getenv("ENABLE_API", "False"))
-        self.ENABLE_COOKIES_FALLBACK: bool = self._str_to_bool(getenv("ENABLE_COOKIES_FALLBACK", "True"))
-        self.API_TIMEOUT: int = _int_env("API_TIMEOUT", 60)
-        self.API_STREAM_TIMEOUT: int = _int_env("API_STREAM_TIMEOUT", 300)
+        # Downloads are deliberately cookies-only; no third-party extractor API.
+        self.ENABLE_API: bool = False
+        self.ENABLE_COOKIES_FALLBACK: bool = True
         self.COOKIES_URL: List[str] = self._parse_cookies()
-        # Private Netscape-format YouTube cookies supplied as a Railway secret.
         self.YOUTUBE_COOKIES: str = getenv("YOUTUBE_COOKIES", "")
 
         self.DEFAULT_THUMB: str = getenv("DEFAULT_THUMB", "https://graph.org/file/e9b9081be519f0e1413dd-a0fd9c7fc36c010a1c.mp4")
@@ -86,8 +82,8 @@ class Config:
         missing = [key for key, value in required.items() if not value]
         if missing:
             raise SystemExit("Missing required environment variables: " + ", ".join(missing))
-        if self.ENABLE_API and (not self.ARTISTBOTS_API_URL or not self.ARTISTBOTS_KEY):
-            raise SystemExit("ENABLE_API is True but ARTISTBOTS_API_URL or ARTISTBOTS_KEY is missing.")
+        if not self.YOUTUBE_COOKIES.strip() and not self.COOKIES_URL:
+            raise SystemExit("YouTube cookies are required: set YOUTUBE_COOKIES or COOKIE_URL.")
 
 
 config = Config()
